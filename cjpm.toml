@@ -1,0 +1,13 @@
+[package]
+  cjc-version = "1.0.6"
+  name = "kafka4cj"
+  description = "Pure Cangjie Kafka binary protocol client"
+  version = "1.0.0"
+  target-dir = ""
+  output-type = "static"
+  compile-option = ""
+  override-compile-option = ""
+  link-option = ""
+  package-configuration = {}
+
+[dependencies]

@@ -1,0 +1,46 @@
+x-environment: &environment
+  KAFKA_PROCESS_ROLES: broker,controller
+  KAFKA_LISTENERS: EXTERNAL://:9092,INTERNAL://:19093,CONTROLLER://:9093
+  KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: EXTERNAL:PLAINTEXT,INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+  KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+  KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+  KAFKA_CONTROLLER_QUORUM_VOTERS: 1@broker1:9093,2@broker2:9093,3@broker3:9093
+  KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+  KAFKA_OFFSETS_TOPIC_NUM_PARTITIONS: 3
+  KAFKA_MIN_INSYNC_REPLICAS: 2
+  KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+  KAFKA_LOG_DIRS: /tmp/kafka4cj-resilience-logs
+  KAFKA_HEAP_OPTS: -Xms256m -Xmx384m
+  CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+
+x-broker: &broker
+  image: apache/kafka:3.9.0
+  healthcheck:
+    test: ["CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "localhost:19093", "--list"]
+    interval: 3s
+    timeout: 10s
+    retries: 40
+    start_period: 15s
+
+services:
+  broker1:
+    <<: *broker
+    ports: ["127.0.0.1:19201:9092"]
+    environment:
+      <<: *environment
+      KAFKA_NODE_ID: 1
+      KAFKA_ADVERTISED_LISTENERS: EXTERNAL://localhost:19201,INTERNAL://broker1:19093
+  broker2:
+    <<: *broker
+    ports: ["127.0.0.1:19202:9092"]
+    environment:
+      <<: *environment
+      KAFKA_NODE_ID: 2
+      KAFKA_ADVERTISED_LISTENERS: EXTERNAL://localhost:19202,INTERNAL://broker2:19093
+  broker3:
+    <<: *broker
+    ports: ["127.0.0.1:19203:9092"]
+    environment:
+      <<: *environment
+      KAFKA_NODE_ID: 3
+      KAFKA_ADVERTISED_LISTENERS: EXTERNAL://localhost:19203,INTERNAL://broker3:19093

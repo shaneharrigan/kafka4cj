@@ -1,0 +1,13 @@
+[package]
+  cjc-version = "1.0.6"
+  name = "kafka4cj_stdx_tls"
+  description = "Optional official stdx TLS transport for kafka4cj"
+  version = "1.0.0"
+  output-type = "static"
+  compile-option = "-lcrypt32"
+
+[dependencies]
+  kafka4cj = { path = "../.." }
+
+[target.x86_64-w64-mingw32.bin-dependencies]
+  path-option = ["target-deps/stdx/windows_x86_64_cjnative/static/stdx"]

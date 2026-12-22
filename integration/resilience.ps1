@@ -1,0 +1,76 @@
+$ErrorActionPreference = 'Stop'
+$project = "kafka4cj-resilience-$PID"
+$compose = Join-Path $PSScriptRoot 'resilience.yaml'
+$package = Join-Path $PSScriptRoot 'resilience'
+$work = Join-Path $package "target\work-$PID"
+$process = $null
+$names = 'READY', 'CONTINUE', 'PRODUCED', 'RECOVERED', 'EXPAND', 'EXPANDED'
+$old = @{}
+
+function Wait-Signal([string]$Name, [int]$Seconds = 180) {
+    $path = Join-Path $work $Name
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    while (-not (Test-Path -LiteralPath $path)) {
+        if ($process.HasExited) { throw "Resilience application exited early ($($process.ExitCode))" }
+        if ((Get-Date) -ge $deadline) { throw "Timed out waiting for $Name" }
+        Start-Sleep -Milliseconds 100
+    }
+}
+
+try {
+    Push-Location $package
+    try {
+        & cjpm clean
+        if ($LASTEXITCODE -ne 0) { throw 'Could not clean resilience build cache' }
+        & cjpm build
+        if ($LASTEXITCODE -ne 0) { throw 'Resilience application failed to build' }
+    } finally { Pop-Location }
+    New-Item -ItemType Directory -Force -Path $work | Out-Null
+    foreach ($name in $names) {
+        $key = "KAFKA_RESILIENCE_$name"
+        $old[$key] = [Environment]::GetEnvironmentVariable($key)
+        [Environment]::SetEnvironmentVariable($key, (Join-Path $work $name))
+    }
+    & docker compose -p $project -f $compose up --wait --wait-timeout 240
+    if ($LASTEXITCODE -ne 0) { throw 'Resilience cluster failed to start' }
+    & docker compose -p $project -f $compose exec -T broker1 /opt/kafka/bin/kafka-topics.sh `
+        --bootstrap-server broker1:19093 --create --topic resilience --partitions 1 --replication-factor 3
+    if ($LASTEXITCODE -ne 0) { throw 'Could not create replicated topic' }
+    $binary = Join-Path $package 'target\release\bin\main.exe'
+    if (-not (Test-Path -LiteralPath $binary)) {
+        $binary = Join-Path $package 'target\release\bin\main'
+    }
+    if (-not (Test-Path -LiteralPath $binary)) { throw 'Resilience executable not found' }
+    $process = Start-Process -FilePath $binary -WorkingDirectory $package -PassThru `
+        -RedirectStandardOutput (Join-Path $work 'stdout.log') -RedirectStandardError (Join-Path $work 'stderr.log')
+    Wait-Signal READY
+    $description = & docker compose -p $project -f $compose exec -T broker1 /opt/kafka/bin/kafka-topics.sh `
+        --bootstrap-server broker1:19093 --describe --topic resilience
+    if ($LASTEXITCODE -ne 0) { throw 'Could not discover topic leader' }
+    $match = [regex]::Match(($description -join "`n"), 'Leader:\s+([1-3])')
+    if (-not $match.Success) { throw 'Topic leader was not found' }
+    $leader = "broker$($match.Groups[1].Value)"
+    & docker compose -p $project -f $compose stop $leader
+    if ($LASTEXITCODE -ne 0) { throw 'Could not stop active leader' }
+    New-Item -ItemType File -Path (Join-Path $work 'CONTINUE') | Out-Null
+    Wait-Signal PRODUCED
+    & docker compose -p $project -f $compose up --wait --wait-timeout 180
+    if ($LASTEXITCODE -ne 0) { throw 'Cluster did not recover after leader restart' }
+    New-Item -ItemType File -Path (Join-Path $work 'RECOVERED') | Out-Null
+    Wait-Signal EXPAND
+    & docker compose -p $project -f $compose exec -T broker1 /opt/kafka/bin/kafka-topics.sh `
+        --bootstrap-server broker1:19093 --alter --topic resilience --partitions 2
+    if ($LASTEXITCODE -ne 0) { throw 'Could not expand topic partitions' }
+    New-Item -ItemType File -Path (Join-Path $work 'EXPANDED') | Out-Null
+    if (-not $process.WaitForExit(90000)) { throw 'Resilience application did not finish' }
+    Get-Content -LiteralPath (Join-Path $work 'stdout.log')
+    if ($process.ExitCode -ne 0) {
+        Get-Content -LiteralPath (Join-Path $work 'stderr.log')
+        throw "Resilience application failed ($($process.ExitCode))"
+    }
+} finally {
+    if ($null -ne $process -and -not $process.HasExited) { Stop-Process -Id $process.Id }
+    foreach ($key in $old.Keys) { [Environment]::SetEnvironmentVariable($key, $old[$key]) }
+    & docker compose -p $project -f $compose down --volumes
+    if ($LASTEXITCODE -ne 0) { Write-Warning "Cleanup failed for Compose project $project" }
+}

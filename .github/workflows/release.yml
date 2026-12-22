@@ -1,0 +1,87 @@
+name: Publish reviewed source release (manual only)
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing reviewed tag matching cjpm.toml (this workflow never creates tags)
+        required: true
+        type: string
+      publish:
+        description: Explicitly authorize publication after all test gates pass
+        required: true
+        default: false
+        type: boolean
+permissions:
+  contents: read
+concurrency:
+  group: kafka4cj-release
+  cancel-in-progress: false
+jobs:
+  validate:
+    if: inputs.publish
+    runs-on: windows-2022
+    outputs:
+      commit: ${{ steps.revision.outputs.commit }}
+    steps:
+      - name: Validate tag syntax
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          if ($env:RELEASE_TAG -cnotmatch '^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$') {
+            throw 'An existing semantic-version tag is required'
+          }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - id: revision
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          .\scripts\New-SourceRelease.ps1 -ExpectedTag $env:RELEASE_TAG
+          $commit = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve release revision' }
+          "commit=$commit" >> $env:GITHUB_OUTPUT
+  offline:
+    needs: validate
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.validate.outputs.commit }}
+  integration:
+    needs: [validate, offline]
+    uses: ./.github/workflows/integration.yml
+    with:
+      ref: ${{ needs.validate.outputs.commit }}
+  publish:
+    needs: [validate, offline, integration]
+    runs-on: windows-2022
+    environment: release
+    permissions:
+      contents: write
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ needs.validate.outputs.commit }}
+          persist-credentials: false
+      - name: Package and publish existing reviewed tag
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_COMMIT: ${{ needs.validate.outputs.commit }}
+        run: |
+          .\scripts\New-SourceRelease.ps1 -ExpectedTag $env:RELEASE_TAG
+          $remote = gh api "repos/$env:GH_REPO/git/ref/tags/$env:RELEASE_TAG" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'Release tag no longer exists' }
+          while ($remote.object.type -eq 'tag') {
+            $remote = gh api "repos/$env:GH_REPO/git/tags/$($remote.object.sha)" | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve annotated tag' }
+          }
+          if ($remote.object.sha -ne $env:RELEASE_COMMIT) { throw 'Tag changed after validation' }
+          $assets = @(Get-ChildItem target-ci\release -File | Select-Object -ExpandProperty FullName)
+          gh release create $env:RELEASE_TAG @assets --verify-tag --title "kafka4cj $env:RELEASE_TAG" --generate-notes --draft
+          if ($LASTEXITCODE -ne 0) { throw 'Draft release creation failed' }

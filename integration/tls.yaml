@@ -1,0 +1,43 @@
+services:
+  certificates:
+    image: apache/kafka:3.9.0
+    user: "0"
+    environment:
+      KAFKA_TEST_PASSWORD: "${KAFKA_TEST_PASSWORD:?set per-run test password}"
+    volumes:
+      - tls-certificates:/certificates
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - >-
+        keytool -genkeypair -alias broker -keyalg RSA -keysize 2048 -validity 1
+        -dname CN=localhost -ext SAN=dns:localhost,ip:127.0.0.1
+        -storetype PKCS12 -keystore /certificates/server.p12
+        -storepass "$$KAFKA_TEST_PASSWORD" -keypass "$$KAFKA_TEST_PASSWORD";
+        keytool -exportcert -alias broker -keystore /certificates/server.p12
+        -storepass "$$KAFKA_TEST_PASSWORD" -file /certificates/server.der;
+        chmod a+r /certificates/server.p12 /certificates/server.der
+  broker:
+    depends_on:
+      certificates:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:19095:9095"
+      - "127.0.0.1:19096:9096"
+    volumes:
+      - tls-certificates:/etc/kafka4cj:ro
+    environment:
+      KAFKA_LISTENERS: PLAINTEXT://:9092,INTERNAL://:19093,CONTROLLER://:9093,SASL://:9094,TLS://:9095,SASLTLS://:9096
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:19092,INTERNAL://broker:19093,SASL://localhost:19094,TLS://localhost:19095,SASLTLS://localhost:19096
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,SASL:SASL_PLAINTEXT,TLS:SSL,SASLTLS:SASL_SSL
+      KAFKA_SSL_KEYSTORE_LOCATION: /etc/kafka4cj/server.p12
+      KAFKA_SSL_KEYSTORE_TYPE: PKCS12
+      KAFKA_SSL_KEYSTORE_PASSWORD: "${KAFKA_TEST_PASSWORD}"
+      KAFKA_SSL_KEY_PASSWORD: "${KAFKA_TEST_PASSWORD}"
+      KAFKA_SSL_ENABLED_PROTOCOLS: TLSv1.2
+      KAFKA_SSL_PROTOCOL: TLSv1.2
+      KAFKA_SSL_CIPHER_SUITES: TLS_RSA_WITH_AES_128_GCM_SHA256
+      KAFKA_SSL_CLIENT_AUTH: none
+      KAFKA_LISTENER_NAME_SASLTLS_PLAIN_SASL_JAAS_CONFIG: 'org.apache.kafka.common.security.plain.PlainLoginModule required user_kafka4cj="${KAFKA_TEST_PASSWORD}";'
+      KAFKA_LISTENER_NAME_SASLTLS_SCRAM___SHA___256_SASL_JAAS_CONFIG: 'org.apache.kafka.common.security.scram.ScramLoginModule required;'
+volumes:
+  tls-certificates:

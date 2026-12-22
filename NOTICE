@@ -1,0 +1,12 @@
+kafka4cj
+Copyright 2026 kafka4cj contributors
+
+Licensed under the Apache License, Version 2.0.
+
+Apache Kafka is a trademark of the Apache Software Foundation.
+This project is independent of the Apache Software Foundation.
+
+The optional stdx TLS adapter depends on separately distributed Cangjie
+standard-library extensions and their native TLS dependencies. Their
+respective licenses and notices apply; those dependencies are not
+redistributed in the kafka4cj source release.

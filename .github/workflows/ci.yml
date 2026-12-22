@@ -1,0 +1,98 @@
+name: Windows offline CI
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        default: ''
+permissions:
+  contents: read
+jobs:
+  offline:
+    name: Core offline (SDK ${{ matrix.sdk }})
+    runs-on: windows-2022
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk: ['1.0.6', '1.2.1']
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - name: Install checksum-pinned SDK
+        run: .\scripts\Install-Cangjie.ps1 -Version '${{ matrix.sdk }}'
+      - name: Offline unit tests and lint
+        run: .\scripts\Test-Offline.ps1
+      - name: Retain lint report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cjlint-${{ matrix.sdk }}
+          path: target-ci\offline\cjlint.json
+          if-no-files-found: warn
+          retention-days: 14
+  source:
+    name: Source archive
+    runs-on: windows-2022
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - name: Build source archive and checksum
+        run: .\scripts\New-SourceRelease.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: source-release-candidate
+          path: target-ci\release\*
+          if-no-files-found: error
+          retention-days: 14
+  optional-stdx-tls:
+    name: stdx TLS offline (SDK ${{ matrix.sdk }})
+    runs-on: windows-2022
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk: ['1.0.6', '1.2.1']
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - name: Install checksum-pinned SDK
+        run: .\scripts\Install-Cangjie.ps1 -Version '${{ matrix.sdk }}'
+      - name: Fetch checksum-pinned optional stdx
+        run: .\adapters\stdx-tls\setup.ps1 -SdkVersion '${{ matrix.sdk }}'
+      - name: Optional maintained TLS adapter unit tests and lint
+        run: |
+          $openssl = Join-Path $env:ProgramFiles 'Git\mingw64\bin'
+          if (-not (Test-Path (Join-Path $openssl 'libssl-3-x64.dll'))) {
+            throw 'Git for Windows OpenSSL 3 runtime is required'
+          }
+          $env:PATH = "$openssl;$env:PATH"
+          .\scripts\Test-Offline.ps1 -ProjectDirectory adapters\stdx-tls -OutputDirectory target-ci\stdx-tls
+      - name: Retain adapter lint report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cjlint-stdx-tls-${{ matrix.sdk }}
+          path: target-ci\stdx-tls\cjlint.json
+          if-no-files-found: warn
+          retention-days: 14
