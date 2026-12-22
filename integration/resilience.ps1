@@ -46,6 +46,21 @@ try {
     & docker compose -p $project -f $compose exec -T broker1 /opt/kafka/bin/kafka-topics.sh `
         --bootstrap-server broker1:19093 --create --topic resilience --partitions 1 --replication-factor 3
     if ($LASTEXITCODE -ne 0) { throw 'Could not create replicated topic' }
+    $readyDeadline = (Get-Date).AddSeconds(90)
+    while ($true) {
+        $description = & docker compose -p $project -f $compose exec -T broker1 /opt/kafka/bin/kafka-topics.sh `
+            --bootstrap-server broker1:19093 --describe --topic resilience 2>&1
+        $succeeded = $LASTEXITCODE -eq 0
+        $text = $description -join "`n"
+        $isr = [regex]::Match($text, '\bIsr:\s+([0-9,]+)')
+        if ($succeeded -and $text -match 'Partition:\s+0\s+Leader:\s+[1-3]\s' -and $isr.Success) {
+            $replicas = @($isr.Groups[1].Value.Split(',') | Sort-Object -Unique)
+            if (($replicas -join ',') -eq '1,2,3') { break }
+        }
+        if ((Get-Date) -ge $readyDeadline) { throw "Replicated topic did not become ready: $text" }
+        Start-Sleep -Milliseconds 250
+    }
+    Write-Output 'Replicated topic has a leader and all three in-sync replicas'
     $binary = Join-Path $package 'target\release\bin\main.exe'
     if (-not (Test-Path -LiteralPath $binary)) {
         $binary = Join-Path $package 'target\release\bin\main'
