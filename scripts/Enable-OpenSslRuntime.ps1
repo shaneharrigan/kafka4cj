@@ -1,17 +1,18 @@
 #requires -Version 7.2
 [CmdletBinding()]
-param([string]$GitRoot)
+param([Alias('GitRoot')][string]$RuntimeRoot)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if (-not $IsWindows) { throw 'This runtime discovery script supports Windows only.' }
-$roots = if ($GitRoot) { @($GitRoot) } else {
+$roots = if ($RuntimeRoot) { @($RuntimeRoot) } else {
     $git = (Get-Command git.exe -ErrorAction Stop).Source
-    @((Split-Path (Split-Path $git)), (Join-Path $env:ProgramFiles 'Git'),
+    @((Join-Path $env:ProgramFiles 'OpenSSL'),
+        (Split-Path (Split-Path $git)), (Join-Path $env:ProgramFiles 'Git'),
         (Join-Path $env:LOCALAPPDATA 'Programs\Git')) | Select-Object -Unique
 }
 $directories = [Collections.Generic.List[string]]::new()
 foreach ($root in $roots) {
-    foreach ($relative in @('ucrt64\bin', 'mingw64\bin', 'usr\bin')) {
+    foreach ($relative in @('bin', 'ucrt64\bin', 'mingw64\bin', 'usr\bin')) {
         $directories.Add((Join-Path $root $relative))
     }
     if (Test-Path -LiteralPath $root -PathType Container) {
@@ -46,7 +47,7 @@ foreach ($directory in ($directories | Select-Object -Unique)) {
     break
 }
 if (-not $selected) {
-    throw "Matching native OpenSSL 3 x64 DLLs and openssl.exe not found in Git roots: $($roots -join ', '). MSYS DLLs are not substitutes."
+    throw "Matching native OpenSSL 3 x64 DLLs and openssl.exe not found in runtime roots: $($roots -join ', '). MSYS DLLs are not substitutes."
 }
 $env:PATH = "$selected;$env:PATH"
 $env:KAFKA4CJ_OPENSSL = Join-Path $selected 'openssl.exe'
@@ -54,7 +55,7 @@ $version = & $env:KAFKA4CJ_OPENSSL version
 if ($LASTEXITCODE -ne 0 -or $version -notmatch '^OpenSSL 3\.') {
     throw "Selected runtime did not load OpenSSL 3: $version"
 }
-Write-Host "Selected maintained Git native runtime: $selected"
+Write-Host "Selected maintained native runtime: $selected"
 Write-Host $version
 if ($env:GITHUB_PATH) { $selected | Out-File $env:GITHUB_PATH -Append -Encoding utf8 }
 if ($env:GITHUB_ENV) {
