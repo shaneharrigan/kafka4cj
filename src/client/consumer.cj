@@ -414,6 +414,15 @@ public class KafkaConsumer {
         throw KafkaProtocolError("Coordinator unavailable", code: 15)
     }
 
+    private func retryCoordinator(code: Int16): Bool {
+        if (code != 14 && code != 15 && code != 16) {
+            return false
+        }
+        handleHeartbeat(code)
+        sleep(Duration.millisecond * 100)
+        return true
+    }
+
     private func join(): Unit {
         synchronized(state) {
             joining = true
@@ -450,6 +459,9 @@ public class KafkaConsumer {
                 if (response.errorCode == 27) {
                     continue
                 }
+                if (retryCoordinator(response.errorCode)) {
+                    continue
+                }
                 groupError(response.errorCode)
                 if (response.protocolName != "range") {
                     throw KafkaProtocolError("Unsupported group assignor")
@@ -479,6 +491,9 @@ public class KafkaConsumer {
                             memberId = ""
                         }
                     }
+                    continue
+                }
+                if (retryCoordinator(result.errorCode)) {
                     continue
                 }
                 groupError(result.errorCode)
