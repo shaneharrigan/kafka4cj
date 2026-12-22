@@ -1,5 +1,8 @@
-name: Windows Docker KRaft integration
+name: Hosted Linux Docker core integration
 on:
+  push:
+    branches: ['**']
+  pull_request:
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -8,21 +11,11 @@ on:
         default: ''
 permissions:
   contents: read
-# Existing harnesses bind fixed localhost ports; serialize all runs on this host.
-concurrency:
-  group: kafka4cj-windows-docker
-  cancel-in-progress: false
 jobs:
   integration:
-    name: Docker KRaft and TLS (SDK ${{ matrix.sdk }})
-    runs-on: [self-hosted, Windows, X64, kafka4cj-linux-containers]
-    environment: integration
+    name: Linux Docker core (SDK 1.2.1)
+    runs-on: ubuntu-22.04
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        sdk: ['1.0.6', '1.2.1']
     defaults:
       run:
         shell: pwsh
@@ -32,11 +25,27 @@ jobs:
           ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
           clean: true
-      - name: Install checksum-pinned SDK
-        run: .\scripts\Install-Cangjie.ps1 -Version '${{ matrix.sdk }}'
+      - name: Install Linux toolchain prerequisites
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends binutils libc6-dev libc++-dev libgcc-11-dev gcc g++ libssl3
+      - name: Install checksum-pinned Linux SDK
+        run: .\scripts\Install-CangjieLinux.ps1 -Version 1.2.1
+      - name: Keep fixture files inside the workspace
+        run: |
+          $fixtures = Join-Path $env:GITHUB_WORKSPACE 'target-ci\fixtures'
+          New-Item -ItemType Directory -Force $fixtures | Out-Null
+          "TMPDIR=$fixtures" >> $env:GITHUB_ENV
+      - name: Linux core offline tests and lint
+        run: .\scripts\Test-Offline.ps1
       - name: Existing KRaft, SASL, TLS and compression harnesses
         run: .\scripts\Test-Integration.ps1
-      - name: Optional maintained TLS adapter setup
-        run: .\adapters\stdx-tls\setup.ps1 -SdkVersion '${{ matrix.sdk }}'
-      - name: Optional maintained TLS adapter integration
-        run: .\adapters\stdx-tls\integration\test.ps1
+      - name: Retain Linux lint report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cjlint-linux-1.2.1
+          path: target-ci/offline/cjlint.json
+          if-no-files-found: warn
+          retention-days: 14

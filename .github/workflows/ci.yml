@@ -80,14 +80,10 @@ jobs:
         run: .\scripts\Install-Cangjie.ps1 -Version '${{ matrix.sdk }}'
       - name: Fetch checksum-pinned optional stdx
         run: .\adapters\stdx-tls\setup.ps1 -SdkVersion '${{ matrix.sdk }}'
+      - name: Discover maintained native OpenSSL 3 runtime
+        run: .\scripts\Enable-OpenSslRuntime.ps1
       - name: Optional maintained TLS adapter unit tests and lint
-        run: |
-          $openssl = Join-Path $env:ProgramFiles 'Git\mingw64\bin'
-          if (-not (Test-Path (Join-Path $openssl 'libssl-3-x64.dll'))) {
-            throw 'Git for Windows OpenSSL 3 runtime is required'
-          }
-          $env:PATH = "$openssl;$env:PATH"
-          .\scripts\Test-Offline.ps1 -ProjectDirectory adapters\stdx-tls -OutputDirectory target-ci\stdx-tls
+        run: .\scripts\Test-Offline.ps1 -ProjectDirectory adapters\stdx-tls -OutputDirectory target-ci\stdx-tls
       - name: Retain adapter lint report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

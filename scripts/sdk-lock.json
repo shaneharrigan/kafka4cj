@@ -8,5 +8,12 @@
     "source": "https://cangjie-lang.cn/en/download/1.2.1",
     "url": "https://cangjie-lang.cn/v1/files/auth/downLoad?nsId=142267&fileName=cangjie-sdk-windows-x64-1.2.1.zip&objectKey=6af2eb3ce4bd101f57762f75",
     "sha256": "35cc462a3cc3a560141e514f9ad4acf29d5fb7b98300978baf453bb7e0bd8aff"
+  },
+  "linux-x64": {
+    "1.2.1": {
+      "source": "https://cangjie-lang.cn/en/download/1.2.1",
+      "url": "https://cangjie-lang.cn/v1/files/auth/downLoad?nsId=142267&fileName=cangjie-sdk-linux-x64-1.2.1.tar.gz&objectKey=6af2edbae4bd101f57762f7c",
+      "sha256": "5616624fcb48db150df2accde6669a2c8cc5e851d79e623a5469c4e4cd7a491f"
+    }
   }
 }
