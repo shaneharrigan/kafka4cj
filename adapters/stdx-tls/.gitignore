@@ -5,3 +5,4 @@
 /cjpm.lock
 /src/backend.cj
 /integration/fixture/
+/integration/fixture-local-*/

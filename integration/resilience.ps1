@@ -7,6 +7,16 @@ $process = $null
 $names = 'READY', 'CONTINUE', 'PRODUCED', 'RECOVERED', 'EXPAND', 'EXPANDED'
 $old = @{}
 
+function Show-ClientLogs {
+    foreach ($name in 'stdout.log', 'stderr.log') {
+        $path = Join-Path $work $name
+        if (Test-Path -LiteralPath $path) {
+            Write-Output "--- resilience $name ---"
+            Get-Content -LiteralPath $path -ErrorAction Continue
+        }
+    }
+}
+
 function Wait-Signal([string]$Name, [int]$Seconds = 180) {
     $path = Join-Path $work $Name
     $deadline = (Get-Date).AddSeconds($Seconds)
@@ -68,6 +78,10 @@ try {
         Get-Content -LiteralPath (Join-Path $work 'stderr.log')
         throw "Resilience application failed ($($process.ExitCode))"
     }
+} catch {
+    Show-ClientLogs
+    & docker compose -p $project -f $compose logs --no-color --tail 20
+    throw
 } finally {
     if ($null -ne $process -and -not $process.HasExited) { Stop-Process -Id $process.Id }
     foreach ($key in $old.Keys) { [Environment]::SetEnvironmentVariable($key, $old[$key]) }

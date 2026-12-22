@@ -22,7 +22,7 @@ func awaitSignal(name: String): Unit {
     }
 }
 
-main(): Unit {
+func exercise(): Unit {
     let addresses = [
         BrokerAddress("127.0.0.1", 19201),
         BrokerAddress("127.0.0.1", 19202),
@@ -122,4 +122,13 @@ main(): Unit {
         growing.close()
     }
     println("Partition expansion triggered a fresh group assignment")
+}
+
+main(): Unit {
+    try {
+        exercise()
+    } catch (e: KafkaProtocolError) {
+        println("Resilience Kafka error ${e.code}: ${e.message}")
+        throw e
+    }
 }
