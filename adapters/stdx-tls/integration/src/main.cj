@@ -28,8 +28,9 @@ func mustReject(provider: TransportProvider, host: String, destination: UInt16):
 }
 
 main(): Int64 {
-    let provider = stdxTlsProvider(String.fromUtf8(File.readFrom("fixture/ca.pem")))
-    let untrusted = stdxTlsProvider(String.fromUtf8(File.readFrom("fixture/untrusted.pem")))
+    let certificates = getVariable("STDX_CERT_DIR") ?? "fixture"
+    let provider = stdxTlsProvider(String.fromUtf8(File.readFrom("${certificates}\\ca.pem")))
+    let untrusted = stdxTlsProvider(String.fromUtf8(File.readFrom("${certificates}\\untrusted.pem")))
     for (name in ["STDX_TLS12_PORT", "STDX_TLS13_PORT"]) {
         let transport = provider.connect("localhost", port(name), Duration.second * 5)
         try {
@@ -37,6 +38,16 @@ main(): Int64 {
             let expected = if (name == "STDX_TLS12_PORT") { "TlsVersion.V1_2" } else { "TlsVersion.V1_3" }
             if (tls.negotiatedVersion != expected) {
                 throw Exception("Unexpected TLS version ${tls.negotiatedVersion}")
+            }
+            if (name == "STDX_TLS12_PORT" &&
+                (!tls.negotiatedCipherSuite.startsWith("ECDHE-") || !tls.negotiatedCipherSuite.contains("-GCM-"))) {
+                throw Exception("TLS 1.2 did not negotiate forward-secret AEAD")
+            }
+            if (name == "STDX_TLS13_PORT" &&
+                tls.negotiatedCipherSuite != "TLS_AES_128_GCM_SHA256" &&
+                tls.negotiatedCipherSuite != "TLS_AES_256_GCM_SHA384" &&
+                tls.negotiatedCipherSuite != "TLS_CHACHA20_POLY1305_SHA256") {
+                throw Exception("Unexpected TLS 1.3 cipher suite")
             }
             println("${tls.negotiatedVersion} ${tls.negotiatedCipherSuite}")
             transport.write([1, 2, 3])
@@ -69,6 +80,11 @@ main(): Int64 {
     reading.get(Duration.second * 3)
     idle.close()
     println("Close interrupted blocking read; repeated close succeeded")
+
+    if (getVariable("STDX_LOCAL_ONLY") == Some("1")) {
+        println("Local-only maintained TLS security checks succeeded")
+        return 0
+    }
 
     let authentication = SaslConfig("PLAIN", "kafka4cj", getVariable("STDX_PASSWORD").getOrThrow())
     let connection = BrokerConnection("localhost", port("STDX_KAFKA_PORT"),
