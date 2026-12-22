@@ -5,4 +5,4 @@
   output-type = "executable"
 
 [dependencies]
-  kafka4cj = { path = '..\..' }
+  kafka4cj = { path = '../..' }

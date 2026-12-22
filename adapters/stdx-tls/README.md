@@ -13,7 +13,16 @@ then from the repository root:
 ```powershell
 & .\adapters\stdx-tls\setup.ps1 -SdkVersion 1.0.6
 # Or -SdkVersion 1.2.1, after activating SDK 1.2.1.
-$env:PATH = "$env:ProgramFiles\Git\mingw64\bin;$env:PATH"
+$opensslBin = @(
+    "$env:ProgramFiles\Git\ucrt64\bin",
+    "$env:ProgramFiles\Git\mingw64\bin"
+) | Where-Object {
+    (Test-Path (Join-Path $_ 'libssl-3-x64.dll')) -and
+    (Test-Path (Join-Path $_ 'libcrypto-3-x64.dll')) -and
+    (Test-Path (Join-Path $_ 'openssl.exe'))
+} | Select-Object -First 1
+if (!$opensslBin) { throw 'Provision maintained native OpenSSL 3 x64 and set its DLL directory on PATH' }
+$env:PATH = "$opensslBin;$env:PATH"
 Push-Location .\adapters\stdx-tls
 cjpm build
 cjpm test
@@ -22,11 +31,19 @@ Pop-Location
 ```
 
 Provide maintained OpenSSL 3 x64 `libcrypto-3-x64.dll` and `libssl-3-x64.dll` on
-`PATH`; the maintained Git for Windows distribution is one tested source. The
-integration harness automatically detects its `openssl.exe`, or accepts
-`-OpenSsl C:\path\openssl.exe`. It adds that executable's directory to `PATH`
-only for its own run. Unit tests invoking the RNG need the DLL directory on PATH
-as shown above. Never substitute untrusted DLL downloads.
+`PATH`; the maintained Git for Windows distribution is one tested source.
+Git installations may use `ucrt64\bin` or `mingw64\bin`; do not assume one layout
+exists on hosted Windows runners. The example checks both native DLLs and the
+CLI. Custom Git install locations and separately provisioned OpenSSL are also
+valid: use their actual native DLL directory instead.
+
+The integration harness first resolves `openssl` from PATH, then tries the
+legacy Git `mingw64\bin` location; alternatively pass
+`-OpenSsl C:\path\openssl.exe`. It adds that executable's directory to PATH only
+for its own run. Unit tests invoking the RNG also need the native DLL directory
+on PATH. Use a matching maintained x64 DLL pair from the same distribution;
+MSYS DLLs such as `msys-crypto-3.dll` are not filename/ABI substitutes. Never
+rename unrelated DLLs or substitute untrusted downloads.
 
 Setup verifies the active compiler and the downloaded archive SHA-256, extracts
 only beneath ignored `target-deps`, selects the matching API shim from `variants`

@@ -43,6 +43,8 @@ Use the SDK environment setup for the selected compiler, then run `cjpm build`.
 Do not mix `.cjo` or static-library outputs from different SDK versions:
 run `cjpm clean` when switching toolchains. See the adapter's documentation
 for its separate stdx/native prerequisites; the core has no such dependency.
+Also clean after updating a source dependency that changes its package/import
+graph if an older cjpm cache reports missing packages or linker symbols.
 
 ## Produce
 

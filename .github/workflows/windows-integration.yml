@@ -1,0 +1,44 @@
+name: Windows stdx TLS integration (manual hardware)
+on:
+  workflow_dispatch:
+    inputs:
+      runner_ready:
+        description: A dedicated approved Windows/Linux-container runner is registered and available
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: kafka4cj-windows-docker
+  cancel-in-progress: false
+jobs:
+  integration:
+    if: inputs.runner_ready
+    name: Windows stdx TLS integration (SDK ${{ matrix.sdk }})
+    runs-on: [self-hosted, Windows, X64, kafka4cj-linux-containers]
+    environment: integration
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        sdk: ['1.0.6', '1.2.1']
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          clean: true
+      - name: Install checksum-pinned SDK
+        run: .\scripts\Install-Cangjie.ps1 -Version '${{ matrix.sdk }}'
+      - name: Existing Windows core integration harnesses
+        run: .\scripts\Test-Integration.ps1
+      - name: Optional maintained TLS adapter setup
+        run: .\adapters\stdx-tls\setup.ps1 -SdkVersion '${{ matrix.sdk }}'
+      - name: Discover maintained native OpenSSL 3 runtime
+        run: .\scripts\Enable-OpenSslRuntime.ps1
+      - name: Optional maintained TLS adapter integration
+        run: .\adapters\stdx-tls\integration\test.ps1 -OpenSsl $env:KAFKA4CJ_OPENSSL
