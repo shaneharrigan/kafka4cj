@@ -27,6 +27,8 @@ Push-Location .\adapters\stdx-tls
 cjpm build
 cjpm test
 Pop-Location
+& .\adapters\stdx-tls\integration\test-local.ps1
+# Optional full Kafka integration (requires Docker):
 & .\adapters\stdx-tls\integration\test.ps1
 ```
 
@@ -133,6 +135,32 @@ negotiation diagnostics without secrets. Do not log passwords or authentication
 payloads.
 
 ## Verified behavior
+
+### Docker-free local TLS gate
+
+`integration\test-local.ps1` uses Python 3.10+ standard-library TLS sockets and
+ephemeral OpenSSL-generated certificates; Docker and Kafka are not required.
+It calls the existing integration executable with explicit `STDX_LOCAL_ONLY=1`,
+exiting only after actual TLS handshakes, encrypted echo, exact hostname/CA
+negative cases, TLS 1.2 ECDHE-AEAD and TLS 1.3 negotiation, TLS 1.1 rejection,
+and interruptible close checks. The Cangjie client uses the native OpenSSL runtime
+selected on PATH; the Python server uses its own maintained bundled TLS runtime.
+
+```powershell
+& .\adapters\stdx-tls\integration\test-local.ps1 -OpenSsl $env:KAFKA4CJ_OPENSSL
+```
+
+`-OpenSsl` defaults to `openssl` resolved from PATH; `-Python` defaults to
+`python`. Native runtime provisioning must put the matching OpenSSL 3 DLLs
+alongside the chosen CLI/on PATH as above. Python binds only to `127.0.0.1`
+on OS-assigned ephemeral ports; readiness includes TCP responsiveness checks.
+The runner limits readiness to 15 seconds and the Cangjie build/run to 180 seconds
+(`-TimeoutSeconds` accepts 30–600). On success, timeout or failure it stops only
+its own process tree, removes its per-run `fixture-local-<PID>` keys/certificates,
+and restores environment variables. CI should run this gate for both SDKs after
+matching stdx setup; three offline unit cases alone do not exercise TLS.
+
+### Full Kafka Docker gate
 
 On Windows x64, both SDK **1.0.6 + stdx 1.0.6.1** and SDK **1.2.1 + stdx
 1.2.1.1** have passed `cjpm test` and `integration\test.ps1` with OpenSSL 3.5.6:

@@ -9,7 +9,8 @@ if (!(Test-Path $OpenSsl) -and !(Get-Command $OpenSsl -ErrorAction SilentlyConti
 }
 $project = "kafka4cj-stdx-$PID"
 $compose = @('compose', '-p', $project, '-f', (Join-Path $PSScriptRoot 'compose.yaml'))
-$names = @('STDX_TLS12_PORT', 'STDX_TLS13_PORT', 'STDX_LEGACY_PORT', 'STDX_KAFKA_PORT', 'STDX_PASSWORD')
+$names = @('STDX_TLS12_PORT', 'STDX_TLS13_PORT', 'STDX_LEGACY_PORT', 'STDX_KAFKA_PORT', 'STDX_PASSWORD',
+    'STDX_LOCAL_ONLY', 'STDX_CERT_DIR')
 $saved = @{}
 $reservations = @()
 $oldPath = $env:PATH
@@ -19,8 +20,11 @@ function Invoke-OpenSsl([string[]]$Arguments) {
 }
 Push-Location $PSScriptRoot
 try {
+    . (Join-Path $PSScriptRoot 'certificates.ps1')
     $env:PATH = "$(Split-Path (Get-Command $OpenSsl).Source);$env:PATH"
     foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
+    $env:STDX_LOCAL_ONLY = '0'
+    $env:STDX_CERT_DIR = Join-Path $PSScriptRoot 'fixture'
     foreach ($name in $names[0..3]) {
         $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
         $listener.Start()
@@ -28,21 +32,7 @@ try {
         [Environment]::SetEnvironmentVariable($name, $listener.LocalEndpoint.Port.ToString())
     }
     $env:STDX_PASSWORD = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24))
-    New-Item -ItemType Directory -Force fixture | Out-Null
-    Invoke-OpenSsl @('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
-        '-subj', '/CN=kafka4cj integration CA', '-keyout', 'fixture\ca.key', '-out', 'fixture\ca.pem',
-        '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign,cRLSign')
-    Invoke-OpenSsl @('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
-        '-subj', '/CN=untrusted integration CA', '-keyout', 'fixture\untrusted.key', '-out', 'fixture\untrusted.pem',
-        '-addext', 'basicConstraints=critical,CA:TRUE')
-    Invoke-OpenSsl @('req', '-new', '-newkey', 'rsa:2048', '-nodes', '-subj', '/CN=localhost',
-        '-keyout', 'fixture\server.key', '-out', 'fixture\server.csr')
-    @('subjectAltName=DNS:localhost', 'basicConstraints=critical,CA:FALSE',
-        'keyUsage=critical,digitalSignature,keyEncipherment', 'extendedKeyUsage=serverAuth') |
-        Set-Content fixture\server.ext -Encoding ascii
-    Invoke-OpenSsl @('x509', '-req', '-in', 'fixture\server.csr', '-CA', 'fixture\ca.pem',
-        '-CAkey', 'fixture\ca.key', '-CAcreateserial', '-days', '1', '-extfile', 'fixture\server.ext',
-        '-out', 'fixture\server.pem')
+    New-TlsFixtureCertificates -Directory fixture -OpenSsl $OpenSsl
     Invoke-OpenSsl @('pkcs12', '-export', '-in', 'fixture\server.pem', '-inkey', 'fixture\server.key',
         '-certfile', 'fixture\ca.pem', '-out', 'fixture\server.p12', '-passout', 'env:STDX_PASSWORD')
     foreach ($listener in $reservations) { $listener.Stop() }

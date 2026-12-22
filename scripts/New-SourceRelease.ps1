@@ -25,7 +25,7 @@ $rootFiles = @('cjpm.toml', 'cjpm.lock', '.gitignore', '.gitattributes', 'LICENS
     'CHANGELOG.md', 'SECURITY.md', 'CONTRIBUTING.md', 'SUPPORT.md',
     '.github\CODEOWNERS', '.github\dependabot.yml')
 $rules = [ordered]@{
-    'src' = @('.cj')
+    'src' = @('.cj', '.py')
     'examples' = @('.cj', '.toml', '.lock', '.md')
     'integration' = @('.ps1', '.yaml', '.yml', '.md', '.cj', '.toml', '.lock')
     'scripts' = @('.ps1', '.json', '.md')
@@ -43,9 +43,10 @@ foreach ($directory in $rules.Keys) {
     if (-not (Test-Path -LiteralPath $path)) { continue }
     foreach ($file in Get-ChildItem -LiteralPath $path -File -Recurse -Force) {
         $relative = [IO.Path]::GetRelativePath($SourceDirectory, $file.FullName)
-        if ($relative.Replace('\', '/') -eq 'adapters/stdx-tls/src/backend.cj') { continue }
+        if ($relative.Replace('\', '/') -in @('adapters/stdx-tls/src/backend.cj',
+            'adapters/stdx-tls/cjpm.lock', 'adapters/stdx-tls/integration/cjpm.lock')) { continue }
         if ($relative -match '(^|[\\/])(target[^\\/]*|\.git|\.cjpm|sdk|\.sdk|dist|credentials|secrets|certs)([\\/]|$)') { continue }
-        if ($file.Extension -notin $rules[$directory]) { continue }
+        if ($file.Extension -notin $rules[$directory] -and $file.Name -ne '.gitignore') { continue }
         if ($file.Name -match '(?i)(credential|secret|password|^\.env)' ) { continue }
         $files.Add($file)
     }
